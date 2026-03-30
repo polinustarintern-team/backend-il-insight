@@ -13,7 +13,7 @@ const login = async (req, res) => {
         );
 
         if (rows.length === 0) {
-            return res.status(401).json({ message: 'Username atau password salah.' });
+            return res.status(401).json({ message: 'Invalid username or password.' });
         }
 
         const user = rows[0];
@@ -22,7 +22,7 @@ const login = async (req, res) => {
         const isPasswordValid = await bcrypt.compare(password, user.password);
 
         if (!isPasswordValid) {
-            return res.status(401).json({ message: 'Username atau password salah.' });
+            return res.status(401).json({ message: 'Invalid username or password.' });
         }
 
         // Generate JWT
@@ -33,7 +33,7 @@ const login = async (req, res) => {
         );
 
         res.json({
-            message: 'Login berhasil',
+            message: 'Login successful',
             token,
             user: {
                 id: user.id,
@@ -47,7 +47,7 @@ const login = async (req, res) => {
         });
     } catch (error) {
         console.error('Login error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -60,13 +60,13 @@ const getProfile = async (req, res) => {
         );
 
         if (rows.length === 0) {
-            return res.status(404).json({ message: 'User tidak ditemukan.' });
+            return res.status(404).json({ message: 'User not found.' });
         }
 
         res.json({ user: rows[0] });
     } catch (error) {
         console.error('Get profile error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 

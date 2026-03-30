@@ -12,7 +12,7 @@ const getAllUsers = async (req, res) => {
         res.json({ users });
     } catch (error) {
         console.error('Get users error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -26,13 +26,13 @@ const getUserById = async (req, res) => {
         `, [id]);
 
         if (users.length === 0) {
-            return res.status(404).json({ message: 'User tidak ditemukan.' });
+            return res.status(404).json({ message: 'User not found.' });
         }
 
         res.json({ user: users[0] });
     } catch (error) {
         console.error('Get user error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -48,7 +48,7 @@ const createUser = async (req, res) => {
         );
 
         if (existing.length > 0) {
-            return res.status(400).json({ message: 'Username atau email sudah digunakan.' });
+            return res.status(400).json({ message: 'Username or email already in use.' });
         }
 
         // Hash password
@@ -60,12 +60,12 @@ const createUser = async (req, res) => {
         `, [username, email, hashedPassword, name, role || 'mentor', division || '', position || '']);
 
         res.status(201).json({
-            message: 'User berhasil dibuat.',
+            message: 'User created successfully.',
             userId: result.insertId
         });
     } catch (error) {
         console.error('Create user error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -92,10 +92,10 @@ const updateUser = async (req, res) => {
 
         await db.execute(query, params);
 
-        res.json({ message: 'User berhasil diupdate.' });
+        res.json({ message: 'User updated successfully.' });
     } catch (error) {
         console.error('Update user error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -106,14 +106,14 @@ const deleteUser = async (req, res) => {
 
         // Prevent deleting self
         if (req.user.id === parseInt(id)) {
-            return res.status(400).json({ message: 'Tidak bisa menghapus akun sendiri.' });
+            return res.status(400).json({ message: 'Cannot delete your own account.' });
         }
 
         await db.execute('DELETE FROM users WHERE id = ?', [id]);
-        res.json({ message: 'User berhasil dihapus.' });
+        res.json({ message: 'User deleted successfully.' });
     } catch (error) {
         console.error('Delete user error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -133,7 +133,7 @@ const searchUsers = async (req, res) => {
         res.json({ users });
     } catch (error) {
         console.error('Search users error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 

@@ -52,7 +52,7 @@ const getDashboardStats = async (req, res) => {
         });
     } catch (error) {
         console.error('User dashboard stats error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -79,39 +79,63 @@ const getSummaryData = async (req, res) => {
             LIMIT 10
         `, [userId]);
 
-        // Get detailed responses for category scoring
-        // NOTE: This query requires the 'category' column in questions table
-        // If not exist, run: ALTER TABLE questions ADD COLUMN category VARCHAR(50) DEFAULT NULL;
+        // Get detailed responses for category scoring with question order
         const [responses] = await db.execute(`
             SELECT 
-                COALESCE(q.category, 'General') as category,
+                COALESCE(q.category, '') as category,
+                q.\`order\` as question_order,
                 fr.answer_text,
                 q.type as question_type
             FROM feedback_responses fr
             JOIN questions q ON fr.question_id = q.id
             JOIN feedback_sessions fs ON fr.session_id = fs.id
             WHERE fs.receiver_id = ? AND fs.status = 'submitted'
+            ORDER BY q.\`order\`
         `, [userId]);
 
-        // Calculate scores by category from actual responses
-        const categoryScores = {};
+        // Standard 4 categories - assign based on question order if category is empty
+        // Questions 0-2 = Communication, 3-5 = Teamwork, 6-8 = Responsibility, 9-11 = Initiative
+        const standardCategories = ['Communication', 'Teamwork', 'Responsibility', 'Initiative'];
+
+        const categoryScores = {
+            'Communication': { total: 0, count: 0 },
+            'Teamwork': { total: 0, count: 0 },
+            'Responsibility': { total: 0, count: 0 },
+            'Initiative': { total: 0, count: 0 }
+        };
+
         responses.forEach(r => {
-            const cat = r.category || 'General';
             const score = parseFloat(r.answer_text);
-            if (!isNaN(score)) {
-                if (!categoryScores[cat]) {
-                    categoryScores[cat] = { total: 0, count: 0 };
+            if (!isNaN(score) && score >= 1 && score <= 5) {
+                // Determine category from question category or order
+                let category = r.category;
+                if (!category || category === '' || !standardCategories.includes(category)) {
+                    // Assign based on question order (0-2, 3-5, 6-8, 9-11)
+                    const categoryIndex = Math.floor(r.question_order / 3) % 4;
+                    category = standardCategories[categoryIndex];
                 }
-                categoryScores[cat].total += score;
-                categoryScores[cat].count += 1;
+
+                if (categoryScores[category]) {
+                    categoryScores[category].total += score;
+                    categoryScores[category].count += 1;
+                }
             }
         });
 
-        const scoresByCategory = Object.entries(categoryScores).map(([category, data]) => ({
+        // Build scoresByCategory array with all 4 categories
+        const scoresByCategory = standardCategories.map(category => ({
             category,
-            avg_score: (data.total / data.count).toFixed(1),
-            feedback_count: data.count
+            avg_score: categoryScores[category].count > 0
+                ? (categoryScores[category].total / categoryScores[category].count).toFixed(1)
+                : '0.0',
+            feedback_count: categoryScores[category].count
         }));
+
+        // Calculate total feedback count and average
+        const totalFeedback = feedbackReceived.length;
+        const totalScoreSum = Object.values(categoryScores).reduce((sum, cat) => sum + cat.total, 0);
+        const totalScoreCount = Object.values(categoryScores).reduce((sum, cat) => sum + cat.count, 0);
+        const averageScore = totalScoreCount > 0 ? (totalScoreSum / totalScoreCount).toFixed(1) : '0.0';
 
         // Get recent AI reflections (anonymous)
         const [aiReflections] = await db.execute(`
@@ -129,12 +153,6 @@ const getSummaryData = async (req, res) => {
             LIMIT 5
         `, [userId]);
 
-        // Calculate overall average score
-        const allScores = feedbackReceived.filter(f => f.overall_score).map(f => parseFloat(f.overall_score));
-        const averageScore = allScores.length > 0
-            ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(1)
-            : '0.0';
-
         res.json({
             feedbackReceived: feedbackReceived.map(f => ({
                 ...f,
@@ -148,7 +166,7 @@ const getSummaryData = async (req, res) => {
         });
     } catch (error) {
         console.error('User summary error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -178,11 +196,11 @@ const submitFeedback = async (req, res) => {
         }
 
         await connection.commit();
-        res.status(201).json({ message: 'Feedback berhasil dikirim.', sessionId });
+        res.status(201).json({ message: 'Feedback sent successfully.', sessionId });
     } catch (error) {
         await connection.rollback();
         console.error('Submit feedback error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     } finally {
         connection.release();
     }
@@ -210,7 +228,7 @@ const getFeedbackHistory = async (req, res) => {
         res.json({ history });
     } catch (error) {
         console.error('Feedback history error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -250,27 +268,43 @@ const getPotentialReceivers = async (req, res) => {
             ORDER BY u.name
         `, [targetRole, giverId]);
 
-        // Get forms of this type
-        const [forms] = await db.execute(`
-            SELECT id FROM forms WHERE type = ? AND status = 'published'
+        // Get ONLY the LATEST form of this type (most recently updated/created)
+        const [latestForms] = await db.execute(`
+            SELECT id, title, created_at, updated_at FROM forms 
+            WHERE type = ? AND status = 'published'
+            ORDER BY updated_at DESC, created_at DESC
+            LIMIT 1
         `, [formType]);
 
-        // Check which users have already received feedback from this giver for each form
+        const latestForm = latestForms.length > 0 ? latestForms[0] : null;
+
+        // Check which users have already received feedback from this giver for the LATEST form only
         const usersWithStatus = await Promise.all(users.map(async (user) => {
+            if (!latestForm) {
+                return {
+                    ...user,
+                    feedbackGiven: false,
+                    feedbackCount: 0,
+                    lastFeedbackDate: null,
+                    availableForms: 0,
+                    completedForms: 0
+                };
+            }
+
+            // Check feedback ONLY for the latest form
             const [feedbackGiven] = await db.execute(`
-                SELECT fs.id, fs.submitted_at, f.title as form_title
+                SELECT fs.id, fs.submitted_at
                 FROM feedback_sessions fs
-                JOIN forms f ON fs.form_id = f.id
-                WHERE fs.giver_id = ? AND fs.receiver_id = ? AND f.type = ? AND fs.status = 'submitted'
-            `, [giverId, user.id, formType]);
+                WHERE fs.giver_id = ? AND fs.receiver_id = ? AND fs.form_id = ? AND fs.status = 'submitted'
+            `, [giverId, user.id, latestForm.id]);
 
             return {
                 ...user,
                 feedbackGiven: feedbackGiven.length > 0,
                 feedbackCount: feedbackGiven.length,
                 lastFeedbackDate: feedbackGiven.length > 0 ? feedbackGiven[0].submitted_at : null,
-                availableForms: forms.length,
-                completedForms: feedbackGiven.length
+                availableForms: 1,
+                completedForms: feedbackGiven.length > 0 ? 1 : 0
             };
         }));
 
@@ -282,12 +316,14 @@ const getPotentialReceivers = async (req, res) => {
 
         res.json({
             receivers: usersWithStatus,
-            totalForms: forms.length,
+            totalForms: latestForm ? 1 : 0,
+            latestFormId: latestForm?.id || null,
+            latestFormTitle: latestForm?.title || null,
             targetRole
         });
     } catch (error) {
         console.error('Get potential receivers error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -297,31 +333,52 @@ const getFeedbackStatus = async (req, res) => {
         const { formType } = req.query;
         const userId = req.user.id;
 
+        // Determine target role
+        let targetRole;
+        if (formType.includes('to_mentor')) {
+            targetRole = 'mentor';
+        } else {
+            targetRole = 'manajemen';
+        }
+
         // Get total potential receivers
         const [receivers] = await db.execute(`
             SELECT COUNT(*) as count FROM users 
             WHERE role = ? AND id != ? AND status = 'active'
-        `, [formType.includes('to_mentor') ? 'mentor' : 'manajemen', userId]);
+        `, [targetRole, userId]);
 
-        // Get completed feedback count
-        const [completed] = await db.execute(`
-            SELECT COUNT(DISTINCT fs.receiver_id) as count
-            FROM feedback_sessions fs
-            JOIN forms f ON fs.form_id = f.id
-            WHERE fs.giver_id = ? AND f.type = ? AND fs.status = 'submitted'
-        `, [userId, formType]);
+        // Get ONLY the LATEST form of this type
+        const [latestForms] = await db.execute(`
+            SELECT id FROM forms 
+            WHERE type = ? AND status = 'published'
+            ORDER BY updated_at DESC, created_at DESC
+            LIMIT 1
+        `, [formType]);
+
+        const latestFormId = latestForms.length > 0 ? latestForms[0].id : null;
+
+        // Get completed feedback count for the LATEST form only
+        let completedCount = 0;
+        if (latestFormId) {
+            const [completed] = await db.execute(`
+                SELECT COUNT(DISTINCT fs.receiver_id) as count
+                FROM feedback_sessions fs
+                WHERE fs.giver_id = ? AND fs.form_id = ? AND fs.status = 'submitted'
+            `, [userId, latestFormId]);
+            completedCount = completed[0].count;
+        }
 
         res.json({
             totalReceivers: receivers[0].count,
-            completedReceivers: completed[0].count,
-            pendingReceivers: receivers[0].count - completed[0].count,
+            completedReceivers: completedCount,
+            pendingReceivers: receivers[0].count - completedCount,
             completionPercentage: receivers[0].count > 0
-                ? Math.round((completed[0].count / receivers[0].count) * 100)
+                ? Math.round((completedCount / receivers[0].count) * 100)
                 : 0
         });
     } catch (error) {
         console.error('Get feedback status error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 

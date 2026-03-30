@@ -13,7 +13,7 @@ const getAllForms = async (req, res) => {
         res.json({ forms });
     } catch (error) {
         console.error('Get forms error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -24,7 +24,7 @@ const getFormById = async (req, res) => {
 
         const [forms] = await db.execute('SELECT * FROM forms WHERE id = ?', [id]);
         if (forms.length === 0) {
-            return res.status(404).json({ message: 'Form tidak ditemukan.' });
+            return res.status(404).json({ message: 'Form not found.' });
         }
 
         const [questions] = await db.execute(`
@@ -45,7 +45,7 @@ const getFormById = async (req, res) => {
         });
     } catch (error) {
         console.error('Get form error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -88,11 +88,11 @@ const createForm = async (req, res) => {
         }
 
         await connection.commit();
-        res.status(201).json({ message: 'Form berhasil dibuat.', formId });
+        res.status(201).json({ message: 'Form created successfully.', formId });
     } catch (error) {
         await connection.rollback();
         console.error('Create form error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     } finally {
         connection.release();
     }
@@ -109,10 +109,10 @@ const updateForm = async (req, res) => {
             WHERE id = ?
         `, [title, description, status, id]);
 
-        res.json({ message: 'Form berhasil diupdate.' });
+        res.json({ message: 'Form updated successfully.' });
     } catch (error) {
         console.error('Update form error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -121,10 +121,10 @@ const deleteForm = async (req, res) => {
     try {
         const { id } = req.params;
         await db.execute('DELETE FROM forms WHERE id = ?', [id]);
-        res.json({ message: 'Form berhasil dihapus.' });
+        res.json({ message: 'Form deleted successfully.' });
     } catch (error) {
         console.error('Delete form error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
@@ -158,7 +158,7 @@ const getFormsByType = async (req, res) => {
         res.json({ forms });
     } catch (error) {
         console.error('Get forms by type error:', error);
-        res.status(500).json({ message: 'Terjadi kesalahan server.' });
+        res.status(500).json({ message: 'Internal server error.' });
     }
 };
 
